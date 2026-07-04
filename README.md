@@ -1,13 +1,23 @@
 # foreman
 
 A "main orchestrator" for Claude Code. You give it a **goal**; it **grills you** into a
-verifiable spec, **plans** on Opus 4.8 (xhigh), then dispatches a crew of **real headless
-`claude` CLI workers — each isolated in its own git worktree** — reads their outputs,
-verifies with a real build/test, and integrates. The orchestrator never edits product
-code itself; it manages instances and reads their results.
+verifiable spec, **plans** on Opus 4.8 (xhigh), then dispatches a crew of **workers, each
+in its own git worktree**, reads their outputs, verifies with a real build/test, and
+integrates. The orchestrator never edits product code itself; it manages workers and
+reads their results.
+
+**Two dispatch backends, same worktree isolation:**
+- **Subagents (default, cheaper)** — in-process agents via Claude Code's `Workflow` tool,
+  each with `isolation: 'worktree'`. Reuses the current session, so no per-worker cold start.
+- **CLI workers (when isolation is needed)** — separate `claude -p` processes via
+  `spawn-worker.mjs`: real independent instances that outlive the session with durable
+  branches, at the cost of a full Claude Code cold-start per worker.
+
+Either way, each worker commits to a `foreman/<name>` branch, so collect/verify/integrate
+are identical regardless of backend.
 
 This is a **Claude Code skill** (a playbook the orchestrating session follows) plus a
-small Node helper that runs one worker. No build step, no dependencies beyond `git`,
+small Node helper for the CLI backend. No build step, no dependencies beyond `git`,
 `node` ≥ 20, and the `claude` CLI.
 
 ## Files
@@ -22,19 +32,22 @@ small Node helper that runs one worker. No build step, no dependencies beyond `g
 
 1. **Grill** (always) — interview + codebase inspection → a written, verifiable SPEC.
 2. **Plan** (Opus xhigh) — decompose into the smallest non-overlapping worker tasks.
-3. **Dispatch** — one `spawn-worker.mjs` per task (parallel-safe; worktree creation is
-   internally serialized). Each worker is a separate `claude` process in its own worktree.
-4. **Collect** — read each `<run-dir>/<name>.result.json` + diff.
+3. **Dispatch** — pick a backend (subagents by default; CLI workers when isolation is
+   needed). Each task runs in its own worktree and commits to `foreman/<name>`.
+4. **Collect** — read each worker's result (Workflow return, or `<name>.result.json`) + diff.
 5. **Verify** — run the real build/test; a criterion is only checked when it actually passes.
 6. **Integrate** — merge branches one at a time, re-verify, report, clean up worktrees.
 
-## Worker command
+## CLI-worker command (Backend B)
+
+The subagent backend (Backend A) is driven by the `Workflow` tool from the skill. The CLI
+backend uses the helper:
 
 ```bash
 node spawn-worker.mjs \
   --name <slug> --repo "<repoRoot>" --base <branch> \
   --model <sonnet|opus> --effort <low|medium|high> --budget 2.0 \
-  --timeout-ms 900000 --copy "apps/v3/.env" \
+  --idle-ms 600000 --copy "apps/v3/.env" \
   --run-dir "<sharedRunDir>" --prompt-file "<taskPromptFile>"
 ```
 
