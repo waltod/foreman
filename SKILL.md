@@ -127,6 +127,14 @@ Each agent commits to `foreman/<name>` inside its worktree; the **branch persist
 `.git` even after the temp worktree is cleaned**, so you merge it in Phase 6 exactly like
 the CLI path. The Workflow returns the array of `{branch, changedFiles, summary, isError}`.
 
+**The `schema` forces each agent to return ONLY that small JSON** — its reads/edits/bash
+stay in the agent's own context and never enter yours. The actual code is the committed
+**branch**, not the JSON; the JSON is just a status report. So keep the schema tiny —
+**never ask an agent to return file contents or diffs** (read those from git when needed).
+This — plus the fan-out running as deterministic `Workflow` JS rather than your Opus
+tokens — is why the subagent backend is cheap: your orchestrator context stays lean no
+matter how much each worker grinds.
+
 ### Backend B — CLI workers (true isolation)
 Run parallel-safe tasks with the Bash tool's `run_in_background`; use **one shared
 `--run-dir`**. Worktree creation is serialized internally, so parallel launches don't
