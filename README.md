@@ -17,7 +17,6 @@ small Node helper that runs one worker. No build step, no dependencies beyond `g
 | `SKILL.md` | The 6-phase orchestrator playbook: grill → plan → dispatch → collect → verify → integrate. |
 | `spawn-worker.mjs` | Runs ONE worker: creates a worktree+branch, runs `claude -p` (autonomous, budget- & time-capped), commits the work, writes a result JSON. |
 | `SPEC.template.md` | The **dynamic spec** the orchestrator instantiates per run and keeps updated live (status, task table, checked-off criteria, cost, progress log). |
-| `ponytail-worker-preamble.md` | YAGNI "lazy senior dev" preamble prepended to every worker prompt so workers stay minimal. |
 
 ## How a run goes
 
@@ -67,4 +66,3 @@ Then invoke it in any git repo with `/foreman <goal>`.
 
 - Orchestration ideas (serialized git ops, env-file copy, timeouts, hierarchy) adapted
   from [mohsen1/claude-code-orchestrator](https://github.com/mohsen1/claude-code-orchestrator) (MIT).
-- Worker discipline condensed from [ponytail](https://github.com/DietrichGebert/ponytail) (MIT).

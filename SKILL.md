@@ -108,12 +108,7 @@ repo's git locks. Two flags to set per run:
 - **`--timeout-ms <n>`** — wall-clock kill for a hung worker (default off; use ~900000 =
   15 min for normal tasks, more for large ones). A timed-out worker is recorded `failed`.
 
-**Prepend the ponytail preamble to every worker prompt** so workers stay minimal and
-don't over-build in isolation: start each `<taskPromptFile>` with the contents of
-`$HOME/.claude/skills/foreman/ponytail-worker-preamble.md`, then the task. (Apply it to
-workers, NOT to your own planning — planning may legitimately propose structure.)
-
-After that preamble, each worker prompt MUST be self-contained: **role**, the **exact
+Each worker prompt MUST be self-contained: **role**, the **exact
 task**, the relevant **SPEC constraints**, the **files to touch**, the **design
 contract**, and an explicit boundary — *"edit only <these files>; do not touch <other
 areas>; commit nothing outside your task."* The repo's own `CLAUDE.md`/`AGENTS.md`
@@ -143,11 +138,6 @@ dispatch a **fixer** worker pointed at the same branch (`--base <thatBranch>`), 
 re-verify. Set Status to `VERIFYING` and **check off Success criteria in
 `<run-dir>/SPEC.md`** as each one passes — a criterion is only checked when actually
 verified, never on a worker's say-so.
-
-Optional quality lens: before integrating, skim each worker's diff for over-building
-against the ponytail ladder (did it add an abstraction/dep/scaffold it didn't need,
-or patch a symptom instead of the root cause?). Flag anything egregious back to a
-fixer worker. Green verification is required; a ponytail pass is a cheap bonus.
 
 ## Phase 6 — INTEGRATE
 Merge worker branches into the base **one at a time**, in dependency order:
