@@ -188,9 +188,13 @@ did, files changed, total cost, and the verification result. If the user wants a
 durable record, offer to copy the finished `SPEC.md` into the repo (e.g.
 `docs/specs/<goal-slug>.md`). Finally clean up:
 ```bash
-git -C "<repoRoot>" worktree remove "<worktree>"   # per worker
 git -C "<repoRoot>" branch -D <branch>             # branches you didn't keep
+git -C "<repoRoot>" worktree remove "<worktree>"   # Backend B only — Backend A worktrees
+                                                   # are auto-removed by the harness
 ```
+(Backend A subagent worktrees are cleaned up automatically once the agent finishes — the
+committed branch persists in `.git`, so you only delete branches. Backend B worktrees you
+remove yourself.)
 
 ---
 
