@@ -1,0 +1,9 @@
+# foreman run artifacts (worktrees + result JSON live outside the repo by default,
+# but ignore them here in case a run-dir is pointed inside the repo)
+.foreman/
+*.result.json
+*.log
+
+# node / editor cruft
+node_modules/
+.DS_Store
