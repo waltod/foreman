@@ -11,14 +11,21 @@
  * Usage:
  *   node spawn-worker.mjs --name <slug> [--prompt "..." | --prompt-file <path>] \
  *     [--repo <root>] [--base <ref>] [--model sonnet] [--effort medium] \
- *     [--budget 2.0] [--timeout-ms 900000] [--run-dir <dir>] \
+ *     [--budget 2.0] [--idle-ms 600000] [--timeout-ms 0] [--run-dir <dir>] \
  *     [--copy "apps/v3/.env other/file"] [--allowed-tools "..."] [--dry-run]
  *
  * Flags of note:
  *   --copy <paths>     Space/comma-separated repo-relative files to copy from the main
  *                      checkout into the fresh worktree AFTER creation — for gitignored
  *                      runtime files a worker needs (e.g. apps/v3/.env). ②
- *   --timeout-ms <n>   Kill the worker if it runs longer than n ms; record it failed. ③
+ *   --idle-ms <n>      ③ IDLE timeout: kill the worker only if it emits NO output for n
+ *                      ms (default 600000 = 10 min) — i.e. genuinely hung. An actively
+ *                      working worker streams events and is never killed, however long
+ *                      the task legitimately takes. Set 0 to disable. (Caveat: a single
+ *                      long *silent* op inside the worker — e.g. a 12-min build — emits
+ *                      nothing; raise --idle-ms or disable it for build-heavy workers.)
+ *   --timeout-ms <n>   Optional ABSOLUTE wall-clock backstop (default 0 = off). Use only
+ *                      if you want a hard ceiling regardless of activity.
  *
  * Prints the result JSON to stdout (diagnostics go to stderr). Also writes it to
  * <run-dir>/<name>.result.json, with the raw claude log at <run-dir>/<name>.log.
@@ -91,7 +98,8 @@ else if (!args['dry-run']) die('provide --prompt "..." or --prompt-file <path>')
 const model     = str(args.model, 'sonnet');
 const effort    = str(args.effort, 'medium');
 const budget    = str(args.budget, '2.0');
-const timeoutMs = Number(str(args['timeout-ms'], '0')) || 0;   // 0 = no timeout ③
+const idleMs    = Number(str(args['idle-ms'], '600000')) || 0; // ③ kill only after this long with NO output (0=off)
+const hardMs    = Number(str(args['timeout-ms'], '0')) || 0;   // optional absolute wall-clock backstop (0=off)
 const base      = str(args.base, gitTry(repo, 'rev-parse', '--abbrev-ref', 'HEAD') || 'HEAD');
 const copyList  = str(args.copy, '').split(/[,\s]+/).filter(Boolean);  // ②
 
@@ -106,8 +114,9 @@ const logPath = path.join(runDir, `${name}.log`);
 
 const result = {
   name, branch: null, worktree, base, model, effort, budget: Number(budget),
-  timeoutMs, isError: false, exitCode: null, timedOut: false, cost: null, numTurns: null,
-  sessionId: null, copied: [], resultText: '', changedFiles: [], commit: null, log: logPath,
+  idleMs, hardMs, isError: false, exitCode: null, timedOut: false, timeoutReason: null,
+  cost: null, numTurns: null, sessionId: null, copied: [], resultText: '',
+  changedFiles: [], commit: null, log: logPath,
 };
 function finish(extra = {}) {
   Object.assign(result, extra);
@@ -165,28 +174,37 @@ if (args['dry-run']) {
 }
 
 // ---- run the worker ------------------------------------------------------
+// stream-json (ndjson) so we see per-step events → the idle timer resets on each one,
+// and a worker that keeps working is never mistaken for hung.
 const claudeArgs = [
-  '-p', '--output-format', 'json',
+  '-p', '--output-format', 'stream-json', '--verbose',
   '--model', model, '--effort', effort,
   '--permission-mode', 'bypassPermissions',
   '--max-budget-usd', budget,
 ];
 if (args['allowed-tools'] && args['allowed-tools'] !== true) claudeArgs.push('--allowedTools', String(args['allowed-tools']));
 
-console.error(`[foreman] claude ${claudeArgs.join(' ')}  (cwd=${worktree}${timeoutMs ? `, timeout=${timeoutMs}ms` : ''})`);
+console.error(`[foreman] claude ${claudeArgs.join(' ')}  (cwd=${worktree}${idleMs ? `, idle=${idleMs}ms` : ''}${hardMs ? `, hardcap=${hardMs}ms` : ''})`);
 const child = spawn('claude', claudeArgs, { cwd: worktree, shell: isWin, stdio: ['pipe', 'pipe', 'pipe'] });
 
-let out = '', err = '', timedOut = false, timer = null;
-if (timeoutMs > 0) {
-  timer = setTimeout(() => {                       // ③ kill a hung worker
-    timedOut = true;
-    try { if (isWin) execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill('SIGKILL'); } catch {}
-  }, timeoutMs);
+let out = '', err = '', killedReason = null, idleTimer = null, hardTimer = null;
+function killChild(reason) {
+  killedReason = reason;
+  try { if (isWin) execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill('SIGKILL'); } catch {}
 }
-child.stdout.on('data', d => { out += d; });
-child.stderr.on('data', d => { err += d; });
+function armIdle() {                                  // reset on every byte of output = "still alive"
+  if (!idleMs) return;
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => killChild('idle'), idleMs);
+}
+function clearTimers() { if (idleTimer) clearTimeout(idleTimer); if (hardTimer) clearTimeout(hardTimer); }
+armIdle();
+if (hardMs) hardTimer = setTimeout(() => killChild('hardcap'), hardMs);   // absolute backstop
+
+child.stdout.on('data', d => { out += d; armIdle(); });
+child.stderr.on('data', d => { err += d; armIdle(); });
 child.on('error', e => {
-  if (timer) clearTimeout(timer);
+  clearTimers();
   writeFileSync(logPath, `spawn error: ${e.message}\n`);
   result.isError = true;
   commitAndReport({ resultText: `spawn error: ${e.message}`, exitCode: -1 });
@@ -194,20 +212,31 @@ child.on('error', e => {
 child.stdin.write(prompt); child.stdin.end();
 
 child.on('close', code => {
-  if (timer) clearTimeout(timer);
+  clearTimers();
   writeFileSync(logPath, `--- STDOUT ---\n${out}\n--- STDERR ---\n${err}\n`);
-  if (timedOut) { result.timedOut = true; result.isError = true; commitAndReport({ resultText: `worker killed after ${timeoutMs}ms timeout`, exitCode: code }); return; }
-  let parsed = null;
-  try { parsed = JSON.parse(out.trim()); } catch {}
-  if (parsed) {
-    result.resultText = parsed.result ?? '';
-    result.cost = parsed.total_cost_usd ?? null;
-    result.numTurns = parsed.num_turns ?? null;
-    result.sessionId = parsed.session_id ?? null;
-    result.isError = Boolean(parsed.is_error) || code !== 0;
+  if (killedReason) {
+    const ms = killedReason === 'idle' ? idleMs : hardMs;
+    result.timedOut = true; result.timeoutReason = killedReason; result.isError = true;
+    commitAndReport({ exitCode: code, resultText: killedReason === 'idle'
+      ? `worker killed: no output for ${ms}ms (hung)`
+      : `worker killed: exceeded ${ms}ms hard cap` });
+    return;
+  }
+  // ndjson: the last `type:result` event carries the outcome
+  let res = null;
+  for (const line of out.split('\n')) {
+    const t = line.trim(); if (!t) continue;
+    try { const j = JSON.parse(t); if (j.type === 'result') res = j; } catch {}
+  }
+  if (res) {
+    result.resultText = res.result ?? '';
+    result.cost = res.total_cost_usd ?? null;
+    result.numTurns = res.num_turns ?? null;
+    result.sessionId = res.session_id ?? null;
+    result.isError = Boolean(res.is_error) || code !== 0;
   } else {
-    result.resultText = out.trim() || err.trim() || '(no output)';
-    result.isError = code !== 0;
+    result.resultText = err.trim() || '(no result event)';
+    result.isError = true;
   }
   commitAndReport({ exitCode: code });
 });

@@ -92,7 +92,6 @@ node "$HOME/.claude/skills/foreman/spawn-worker.mjs" \
   --repo "<repoRoot>" \
   --base <baseBranch> \
   --model <sonnet|opus> --effort <low|medium|high> --budget <usd> \
-  --timeout-ms 900000 \
   --copy "apps/v3/.env" \
   --run-dir "<sharedRunDir>" \
   --prompt-file "<taskPromptFile>"
@@ -100,13 +99,19 @@ node "$HOME/.claude/skills/foreman/spawn-worker.mjs" \
 
 Worktree creation is **serialized internally** (a cross-process lock), so launching
 many workers in parallel with `run_in_background` is safe — they won't race on the
-repo's git locks. Two flags to set per run:
+repo's git locks. Flags to know:
 - **`--copy "<repo-relative paths>"`** — gitignored runtime files a worker needs in its
   fresh worktree. **On Atureen always pass `--copy "apps/v3/.env"`** — a worktree lacks
   it and a worker's `npm run build` would bake the wrong API base (the 2026-06-14 prod
   outage). Add any other gitignored file a build/test reads.
-- **`--timeout-ms <n>`** — wall-clock kill for a hung worker (default off; use ~900000 =
-  15 min for normal tasks, more for large ones). A timed-out worker is recorded `failed`.
+- **`--idle-ms <n>`** (default 10 min) — the timeout is **idle-based, not wall-clock**: a
+  worker is killed only if it emits **no output for n ms** (genuinely hung). One that's
+  actively working streams events and is *never* killed, however long the task honestly
+  takes — so a long legitimate task won't get axed. Only raise/disable it (`--idle-ms 0`)
+  for a worker that runs a single long *silent* op (e.g. a 12-min build emits nothing).
+- **`--timeout-ms <n>`** — optional **absolute** wall-clock backstop, off by default. Use
+  only if you want a hard ceiling regardless of activity. Killed workers record
+  `timedOut:true` + `timeoutReason` and are treated as `failed`.
 
 Each worker prompt MUST be self-contained: **role**, the **exact
 task**, the relevant **SPEC constraints**, the **files to touch**, the **design
@@ -168,8 +173,10 @@ git -C "<repoRoot>" branch -D <branch>             # branches you didn't keep
   money or protect the rate limit. It bounds work-per-worker, that's all.
 - Therefore the genuine guard is **keeping the crew small / less parallel**. Default
   **≤ ~4 parallel workers**; go serial if the user is near their limit.
-- Set **`--timeout-ms`** on every worker (≈15 min default) so one hung worker can't
-  stall the run; `--budget` bounds runaway token use per worker.
+- A **10-min idle timeout** is on by default — it kills only a worker that has produced
+  no output (truly hung), never one that's actively working, so long legitimate tasks
+  are safe. `--budget` bounds runaway token use per worker. Add `--timeout-ms` only for a
+  hard wall-clock ceiling.
 - Workers run `--permission-mode bypassPermissions` (fully autonomous) but are **boxed
   to their worktree** — they cannot touch the main checkout or other workers' trees.
   (bypassPermissions also sidesteps the per-worktree "workspace not trusted" warning.)
