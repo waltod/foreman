@@ -36,10 +36,10 @@
 
 ## Worker tasks
 <!-- Filled in Phase 2. status: pending → dispatched → done → verified → merged | failed -->
-| # | name | area / files (non-overlapping) | model | effort | deps | status | cost |
-|---|------|-------------------------------|-------|--------|------|--------|------|
-| 1 | {{slug}} | {{files}} | sonnet | medium | — | pending | — |
-| 2 | {{slug}} | {{files}} | opus | high | 1 | pending | — |
+| # | name | area / files (non-overlapping) | model | effort | deps | PR group | status | cost |
+|---|------|-------------------------------|-------|--------|------|----------|--------|------|
+| 1 | {{slug}} | {{files}} | sonnet | medium | — | pr:{{group}} | pending | — |
+| 2 | {{slug}} | {{files}} | opus | high | 1 | pr:{{group}} | pending | — |
 
 ## Progress log
 <!-- Append one line per event: dispatch, completion, verify result, merge, fix. -->
