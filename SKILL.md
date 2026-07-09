@@ -125,14 +125,17 @@ Planning/architecture stays with **you** (opus xhigh). Never dispatch planning t
 worker. **Executors are only ever Opus 4.8 (medium/high) or Sonnet 5 (low/medium) —
 never Fable, never Sonnet-high, never Opus-xhigh for a worker.**
 
-**Planner escalation — Fable 5 for a genuinely hard decomposition (optional).** The
-planner seat is normally **you on Opus 4.8 xhigh** — right for the *whole* seat, because
-Phase 1 grilling is interactive and Opus 4.8 is the fast-capable tier (Fable runs
-minutes-long turns, which wreck a turn-by-turn interview). But when the **decomposition
-itself** is the hard part (sprawling migration, deep cross-cutting architecture, a
-genuinely ambiguous SPEC) *and* the planning is non-interactive, hand the finished SPEC to
-**Fable 5 at `high`** for the decomposition only, then come back to Opus 4.8 to dispatch.
-Rules that keep this from being overpay:
+**Planner escalation — Fable 5, opt-in and user-explicit ONLY.** The planner seat is
+**always you on Opus 4.8 xhigh** by default — right for the *whole* seat, because Phase 1
+grilling is interactive and Opus 4.8 is the fast-capable tier (Fable runs minutes-long
+turns, which wreck a turn-by-turn interview). **Never reach for Fable on your own
+judgment** — a hard-looking decomposition is not a trigger. Use Fable **only when the user
+explicitly asks for it** (e.g. "plan this with Fable", "use Fable for the decomposition").
+When they do, hand the finished SPEC to **Fable 5 at `high`** for the decomposition only,
+then come back to Opus 4.8 to dispatch. Even then it stays a good fit only for a
+non-interactive decomposition that is genuinely hard (sprawling migration, deep
+cross-cutting architecture, an ambiguous SPEC); if the user asks for Fable on an easy plan,
+say it's overpay and confirm before spending. Rules that keep this from being overpay:
 - **`high`, not `xhigh`.** Fable at `high` already exceeds Opus 4.8 `xhigh` on reasoning
   (that's the whole bar for escalating), and its edge is raw capability + token-efficiency,
   not effort-grind. A decomposition off a crisp SPEC is a **bounded** task, and Fable is
